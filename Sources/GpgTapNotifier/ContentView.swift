@@ -15,11 +15,7 @@ struct ContentView: View {
     private var customHelpMessage: String?
 
     var customHelpMessageText: Text {
-        if #available(macOS 12, *) {
-            return Text(try! AttributedString(markdown: .init(customHelpMessage ?? "")))
-        } else {
-            return Text(customHelpMessage ?? "")
-        }
+        Text(try! AttributedString(markdown: customHelpMessage ?? ""))
     }
 
     var body: some View {
