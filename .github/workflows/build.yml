@@ -48,7 +48,7 @@ jobs:
       zip_artifact_name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
       pkg_artifact_name: ${{ steps.package-pkg.outputs.PKG_FILENAME }}
     steps:
-      - uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Parse version
         id: parse-version
         # By convention GitHub release tags start with "v". Strip this leading
@@ -98,7 +98,7 @@ jobs:
       - name: Package .dmg
         id: package-dmg
         run: |
-          npx create-dmg@7.1 \
+          npx --yes create-dmg@8.1.0 \
             "${{ steps.build-settings.outputs.INSTALL_DIR }}/${{ steps.build-settings.outputs.FULL_PRODUCT_NAME }}" \
             || true # Will fail since code signing isn't setup.
 
@@ -147,19 +147,19 @@ jobs:
           shasum --algorithm 512 "${{ steps.package-pkg.outputs.PKG_PATH }}"
 
       - name: Upload ${{ steps.package-dmg.outputs.DMG_FILENAME }}
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package-dmg.outputs.DMG_FILENAME }}
           path: "${{ steps.package-dmg.outputs.DMG_PATH }}"
 
       - name: Upload ${{ steps.package-zip.outputs.ZIP_FILENAME }}
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
           path: "${{ steps.package-zip.outputs.ZIP_PATH }}"
 
       - name: Upload ${{ steps.package-pkg.outputs.PKG_FILENAME }}
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package-pkg.outputs.PKG_FILENAME }}
           path: "${{ steps.package-pkg.outputs.PKG_PATH }}"
