@@ -77,6 +77,7 @@ class DeliveryMechanismNotification: NSObject {
 }
 
 extension DeliveryMechanismNotification: DeliveryMechanism {
+    @MainActor
     func present(title: String, body: String) async -> PresentStopReason {
         performSetupIfNecessary()
         await requestInitialNotificationAuthorization()
@@ -108,8 +109,12 @@ extension DeliveryMechanismNotification: DeliveryMechanism {
             let presentingState = PresentingState(continuation: continuation, currentNotificationIdentifier: currentNotificationIdentifier)
             self.presentingState = presentingState
 
-            UNUserNotificationCenter.current().add(request) { error in
-                if let error = error {
+            // The async add() keeps presentingState on the main actor; its
+            // completion-handler form calls back on an arbitrary queue.
+            Task { @MainActor in
+                do {
+                    try await UNUserNotificationCenter.current().add(request)
+                } catch {
                     self.logger.error("Failed to deliver notification: \(error.localizedDescription)")
 
                     presentingState.continuation.resume(returning: .deliveryError(error))
