@@ -10,28 +10,6 @@ on:
           https://developer.apple.com/documentation/bundleresources/information_property_list/cfbundleshortversionstring
         required: true
         type: string
-      xcode_version:
-        default: "26.1"
-        type: string
-      scheme:
-        description: |
-          The SCHEME value here is the name of the default Xcode project target.
-          It can also be retrieved through the following automatically, but let's
-          just set it to save a job step and be explicit.
-
-            $ xcodebuild -list -json | jq --raw-output '.project.schemes[0]'
-        default: "GPG Tap Notifier"
-        type: string
-      dstroot_path:
-        default: "/tmp/GPG Tap Notifier.dst"
-        type: string
-    outputs:
-      dmg_artifact_name:
-        value: ${{ jobs.build.outputs.dmg_artifact_name }}
-      zip_artifact_name:
-        value: ${{ jobs.build.outputs.zip_artifact_name }}
-      pkg_artifact_name:
-        value: ${{ jobs.build.outputs.pkg_artifact_name }}
 
 permissions: {}
 
@@ -40,126 +18,70 @@ jobs:
   build:
     name: Build macOS
     runs-on: macos-26
+    timeout-minutes: 30
     defaults:
       run:
+        # An explicit shell adds pipefail, so a failing xcodebuild is not
+        # masked by xcpretty.
+        shell: bash
         working-directory: Sources
-    outputs:
-      dmg_artifact_name: ${{ steps.package-dmg.outputs.DMG_FILENAME }}
-      zip_artifact_name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
-      pkg_artifact_name: ${{ steps.package-pkg.outputs.PKG_FILENAME }}
+    env:
+      VERSION: ${{ inputs.version }}
+      XCODE_VERSION: "26.6"
+      SCHEME: GPG Tap Notifier
+      DSTROOT_PATH: /tmp/GPG Tap Notifier.dst
     steps:
-      - uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Parse version
-        id: parse-version
         # By convention GitHub release tags start with "v". Strip this leading
         # character to create the Xcode MARKETING_VERSION.
         run: |
-          VERSION_REGEX="v([0-9]+\.[0-9]+\.[0-9]+)"
-          if [[ ! "${{ inputs.version }}" =~ $VERSION_REGEX ]]; then
+          if [[ ! "$VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              echo "Expected a version like v1.2.3, got: $VERSION" >&2
               exit 1
           fi
-          echo "MARKETING_VERSION=${BASH_REMATCH[1]}" >> $GITHUB_OUTPUT
+          echo "MARKETING_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
       - name: Select Xcode
         run: |
-          sudo xcode-select -switch "/Applications/Xcode_${{ inputs.xcode_version }}.app"
+          sudo xcode-select -switch "/Applications/Xcode_$XCODE_VERSION.app"
           /usr/bin/xcodebuild -version
 
-      # From https://betterprogramming.pub/indie-mac-app-devops-with-github-actions-b16764a3ebe7
-      - name: Read Xcode build settings
-        id: build-settings
-        run: |
-          # DSTROOT seems to differ between "xcodebuild -showBuildSettings" and
-          # "xcodebuild install". Set it to a hard-coded path so this is
-          # predictable.
-          XCODE_BUILD_SETTINGS=$(xcodebuild -scheme "${{ inputs.scheme }}" DSTROOT="${{ inputs.dstroot_path }}" -showBuildSettings -json)
-
-          function set-output-from-proj {
-            value=$(echo $XCODE_BUILD_SETTINGS | jq --raw-output ".[0].buildSettings.$1")
-            echo "$1=$value" >> $GITHUB_OUTPUT
-          }
-
-          # https://developer.apple.com/library/archive/documentation/DeveloperTools/Reference/XcodeBuildSettingRef/1-Build_Setting_Reference/build_setting_ref.html
-          set-output-from-proj FULL_PRODUCT_NAME
-          set-output-from-proj INSTALL_DIR # Equivalent to $DSTROOT/INSTALL_PATH
-          set-output-from-proj PRODUCT_MODULE_NAME
-          set-output-from-proj PRODUCT_NAME
+      - name: Test GpgTapNotifierConfigLib
+        working-directory: Sources/GpgTapNotifierConfigLib
+        run: swift test
 
       - name: Run xcodebuild install
         run: |
           xcodebuild \
-            -scheme "${{ inputs.scheme }}" \
-            DSTROOT="${{ inputs.dstroot_path }}" \
-            MARKETING_VERSION="${{ steps.parse-version.outputs.MARKETING_VERSION }}" \
-            CURRENT_PROJECT_VERSION="${{ steps.parse-version.outputs.MARKETING_VERSION }}.${{ github.run_id }}" \
+            -scheme "$SCHEME" \
+            -destination "generic/platform=macOS" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            DSTROOT="$DSTROOT_PATH" \
+            MARKETING_VERSION="$MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="$MARKETING_VERSION.$GITHUB_RUN_ID" \
             install | xcpretty
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
-
-      - name: Package .dmg
-        id: package-dmg
+      - name: Package .dmg and .zip
         run: |
-          npx create-dmg@7.1 \
-            "${{ steps.build-settings.outputs.INSTALL_DIR }}/${{ steps.build-settings.outputs.FULL_PRODUCT_NAME }}" \
-            || true # Will fail since code signing isn't setup.
+          NAME="GPG Tap Notifier"
+          APP="$DSTROOT_PATH/Applications/$NAME.app"
+          ASSET="dist/gpg-tap-notifier-$MARKETING_VERSION-macos-universal"
+          lipo "$APP/Contents/MacOS/$NAME" -verify_arch arm64 x86_64
+          mkdir dmg dist
 
-          DMG_FILENAME=$(echo *.dmg)
-          if [ ! -f "$DMG_FILENAME" ]; then
-            >&2 echo "No DMG file was created. See logs above."
-            exit 1
-          fi
+          ditto "$APP" "dmg/$NAME.app"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "$NAME" -srcfolder dmg -format UDZO "$ASSET.dmg"
 
-          echo "DMG_FILENAME=$DMG_FILENAME" >> $GITHUB_OUTPUT
-          DMG_PATH="$PWD/$DMG_FILENAME"
-          echo "DMG_PATH=$DMG_PATH" >> $GITHUB_OUTPUT
+          ditto -c -k --keepParent "$APP" "$ASSET.zip"
 
-      - name: Package ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}.zip
-        id: package-zip
-        run: |
-          ZIP_FILENAME="${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}.zip"
-          echo "ZIP_FILENAME=$ZIP_FILENAME" >> $GITHUB_OUTPUT
+          shasum --algorithm 512 dist/*
 
-          # Using /private/tmp over /tmp due to https://github.com/actions/upload-artifact/issues/92
-          ZIP_PATH="/private/tmp/$ZIP_FILENAME"
-          echo "ZIP_PATH=$ZIP_PATH" >> $GITHUB_OUTPUT
-
-          cd "${{ steps.build-settings.outputs.INSTALL_DIR }}"
-          zip -r "$ZIP_PATH" "${{ steps.build-settings.outputs.FULL_PRODUCT_NAME }}"
-
-      - name: Package ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}.pkg
-        id: package-pkg
-        run: |
-          PKG_FILENAME="${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}.pkg"
-          echo "PKG_FILENAME=$PKG_FILENAME" >> $GITHUB_OUTPUT
-
-          # Using /private/tmp over /tmp due to https://github.com/actions/upload-artifact/issues/92
-          PKG_PATH="/private/tmp/$PKG_FILENAME" >> $GITHUB_OUTPUT
-          echo "PKG_PATH=$PKG_PATH" >> $GITHUB_OUTPUT
-
-          pkgbuild \
-            --root "${{ steps.build-settings.outputs.INSTALL_DIR }}" \
-            --install-location /Applications \
-            "$PKG_PATH"
-
-      - name: Document release artifact SHAs
-        run: |
-          shasum --algorithm 512 "${{ steps.package-dmg.outputs.DMG_PATH }}"
-          shasum --algorithm 512 "${{ steps.package-zip.outputs.ZIP_PATH }}"
-          shasum --algorithm 512 "${{ steps.package-pkg.outputs.PKG_PATH }}"
-
-      - name: Upload ${{ steps.package-dmg.outputs.DMG_FILENAME }}
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.package-dmg.outputs.DMG_FILENAME }}
-          path: "${{ steps.package-dmg.outputs.DMG_PATH }}"
-
-      - name: Upload ${{ steps.package-zip.outputs.ZIP_FILENAME }}
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
-          path: "${{ steps.package-zip.outputs.ZIP_PATH }}"
-
-      - name: Upload ${{ steps.package-pkg.outputs.PKG_FILENAME }}
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: ${{ steps.package-pkg.outputs.PKG_FILENAME }}
-          path: "${{ steps.package-pkg.outputs.PKG_PATH }}"
+          name: release-artifacts
+          path: Sources/dist
+          if-no-files-found: error

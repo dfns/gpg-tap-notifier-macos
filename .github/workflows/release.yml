@@ -4,6 +4,12 @@ on:
   release:
     types:
       - published
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build, in the format vX.Y.Z
+        required: true
+        type: string
 
 permissions: {}
 
@@ -12,41 +18,34 @@ jobs:
     name: Build
     uses: ./.github/workflows/build.yml
     with:
-      version: "${{ github.ref_name }}"
+      version: ${{ inputs.version || github.ref_name }}
 
   github_release:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     name: Upload to GitHub Release
     needs: [build]
     permissions:
-      # Needed for https://github.com/softprops/action-gh-release#permissions
       contents: write
     steps:
-      - name: Download .dmg
-        id: download_dmg_artifact
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build.outputs.dmg_artifact_name }}
-      - name: Download .zip
-        id: download_zip_artifact
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: ${{ needs.build.outputs.zip_artifact_name }}
-      - name: Download .pkg
-        id: download_pkg_artifact
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: ${{ needs.build.outputs.pkg_artifact_name }}
-      - name: Upload release artifact
-        # Pinning to https://github.com/softprops/action-gh-release/commit/fe9a9bd3295828558c7a3c004f23f3bf77d155b2
-        # until a new release is published.
-        uses: softprops/action-gh-release@fe9a9bd3295828558c7a3c004f23f3bf77d155b2
-        with:
-          files: |
-            ${{ steps.download_dmg_artifact.outputs.download-path }}/${{ needs.build.outputs.dmg_artifact_name }}
-            ${{ steps.download_zip_artifact.outputs.download-path }}/${{ needs.build.outputs.zip_artifact_name }}
-            ${{ steps.download_pkg_artifact.outputs.download-path }}/${{ needs.build.outputs.pkg_artifact_name }}
-          append_body: true
-          body: |
-            ## Build
-            Release artifacts generated from GitHub actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          name: release-artifacts
+          path: dist
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh release upload --clobber "$TAG" dist/*
+          NOTES=$(gh release view "$TAG" --json body --jq .body)
+          if [[ "$NOTES" != *"$RUN_URL"* ]]; then
+            gh release edit "$TAG" --notes "$NOTES
+
+          ## Build
+          Release artifacts generated from GitHub actions: $RUN_URL"
+          fi

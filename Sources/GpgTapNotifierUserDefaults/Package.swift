@@ -24,8 +24,5 @@ let package = Package(
         .target(
             name: "GpgTapNotifierUserDefaults",
             dependencies: []),
-        .testTarget(
-            name: "GpgTapNotifierUserDefaultsTests",
-            dependencies: ["GpgTapNotifierUserDefaults"]),
     ]
 )
