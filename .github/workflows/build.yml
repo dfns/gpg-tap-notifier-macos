@@ -51,7 +51,7 @@ jobs:
           if [[ ! "$VERSION" =~ $VERSION_REGEX ]]; then
               exit 1
           fi
-          echo "MARKETING_VERSION=${BASH_REMATCH[1]}" >> $GITHUB_OUTPUT
+          echo "MARKETING_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
       - name: Select Xcode
         run: |
           sudo xcode-select -switch "/Applications/Xcode_$XCODE_VERSION.app"
@@ -71,8 +71,8 @@ jobs:
           XCODE_BUILD_SETTINGS=$(xcodebuild -scheme "$SCHEME" -onlyUsePackageVersionsFromResolvedFile DSTROOT="$DSTROOT_PATH" -showBuildSettings -json)
 
           function set-output-from-proj {
-            value=$(echo $XCODE_BUILD_SETTINGS | jq --raw-output ".[0].buildSettings.$1")
-            echo "$1=$value" >> $GITHUB_OUTPUT
+            value=$(echo "$XCODE_BUILD_SETTINGS" | jq --raw-output ".[0].buildSettings.$1")
+            echo "$1=$value" >> "$GITHUB_OUTPUT"
           }
 
           # https://developer.apple.com/library/archive/documentation/DeveloperTools/Reference/XcodeBuildSettingRef/1-Build_Setting_Reference/build_setting_ref.html
@@ -104,9 +104,9 @@ jobs:
             "$INSTALL_DIR/$FULL_PRODUCT_NAME"
 
           DMG_FILENAME=$(echo *.dmg)
-          echo "DMG_FILENAME=$DMG_FILENAME" >> $GITHUB_OUTPUT
+          echo "DMG_FILENAME=$DMG_FILENAME" >> "$GITHUB_OUTPUT"
           DMG_PATH="$PWD/$DMG_FILENAME"
-          echo "DMG_PATH=$DMG_PATH" >> $GITHUB_OUTPUT
+          echo "DMG_PATH=$DMG_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Package ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}.zip
         id: package-zip
@@ -116,11 +116,11 @@ jobs:
           PRODUCT_MODULE_NAME: ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}
         run: |
           ZIP_FILENAME="$PRODUCT_MODULE_NAME.zip"
-          echo "ZIP_FILENAME=$ZIP_FILENAME" >> $GITHUB_OUTPUT
+          echo "ZIP_FILENAME=$ZIP_FILENAME" >> "$GITHUB_OUTPUT"
 
           # Using /private/tmp over /tmp due to https://github.com/actions/upload-artifact/issues/92
           ZIP_PATH="/private/tmp/$ZIP_FILENAME"
-          echo "ZIP_PATH=$ZIP_PATH" >> $GITHUB_OUTPUT
+          echo "ZIP_PATH=$ZIP_PATH" >> "$GITHUB_OUTPUT"
 
           cd "$INSTALL_DIR"
           zip -r "$ZIP_PATH" "$FULL_PRODUCT_NAME"
