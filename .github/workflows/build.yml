@@ -38,8 +38,8 @@ jobs:
         # By convention GitHub release tags start with "v". Strip this leading
         # character to create the Xcode MARKETING_VERSION.
         run: |
-          VERSION_REGEX="v([0-9]+\.[0-9]+\.[0-9]+)"
-          if [[ ! "$VERSION" =~ $VERSION_REGEX ]]; then
+          if [[ ! "$VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              echo "Expected a version like v1.2.3, got: $VERSION" >&2
               exit 1
           fi
           echo "MARKETING_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"

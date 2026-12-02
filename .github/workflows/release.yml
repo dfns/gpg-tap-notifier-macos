@@ -4,6 +4,12 @@ on:
   release:
     types:
       - published
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build, in the format vX.Y.Z
+        required: true
+        type: string
 
 permissions: {}
 
@@ -12,9 +18,10 @@ jobs:
     name: Build
     uses: ./.github/workflows/build.yml
     with:
-      version: "${{ github.ref_name }}"
+      version: ${{ inputs.version || github.ref_name }}
 
   github_release:
+    if: github.event_name == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     name: Upload to GitHub Release
