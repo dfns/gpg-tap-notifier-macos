@@ -10,11 +10,6 @@ on:
           https://developer.apple.com/documentation/bundleresources/information_property_list/cfbundleshortversionstring
         required: true
         type: string
-    outputs:
-      dmg_artifact_name:
-        value: ${{ jobs.build.outputs.dmg_artifact_name }}
-      zip_artifact_name:
-        value: ${{ jobs.build.outputs.zip_artifact_name }}
 
 permissions: {}
 
@@ -35,15 +30,11 @@ jobs:
       XCODE_VERSION: "26.6"
       SCHEME: GPG Tap Notifier
       DSTROOT_PATH: /tmp/GPG Tap Notifier.dst
-    outputs:
-      dmg_artifact_name: ${{ steps.package-dmg.outputs.DMG_FILENAME }}
-      zip_artifact_name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Parse version
-        id: parse-version
         # By convention GitHub release tags start with "v". Strip this leading
         # character to create the Xcode MARKETING_VERSION.
         run: |
@@ -51,7 +42,7 @@ jobs:
           if [[ ! "$VERSION" =~ $VERSION_REGEX ]]; then
               exit 1
           fi
-          echo "MARKETING_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "MARKETING_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
       - name: Select Xcode
         run: |
           sudo xcode-select -switch "/Applications/Xcode_$XCODE_VERSION.app"
@@ -61,29 +52,7 @@ jobs:
         working-directory: Sources/GpgTapNotifierConfigLib
         run: swift test
 
-      # From https://betterprogramming.pub/indie-mac-app-devops-with-github-actions-b16764a3ebe7
-      - name: Read Xcode build settings
-        id: build-settings
-        run: |
-          # DSTROOT seems to differ between "xcodebuild -showBuildSettings" and
-          # "xcodebuild install". Set it to a hard-coded path so this is
-          # predictable.
-          XCODE_BUILD_SETTINGS=$(xcodebuild -scheme "$SCHEME" -onlyUsePackageVersionsFromResolvedFile DSTROOT="$DSTROOT_PATH" -showBuildSettings -json)
-
-          function set-output-from-proj {
-            value=$(echo "$XCODE_BUILD_SETTINGS" | jq --raw-output ".[0].buildSettings.$1")
-            echo "$1=$value" >> "$GITHUB_OUTPUT"
-          }
-
-          # https://developer.apple.com/library/archive/documentation/DeveloperTools/Reference/XcodeBuildSettingRef/1-Build_Setting_Reference/build_setting_ref.html
-          set-output-from-proj FULL_PRODUCT_NAME
-          set-output-from-proj INSTALL_DIR # Equivalent to $DSTROOT/INSTALL_PATH
-          set-output-from-proj PRODUCT_MODULE_NAME
-          set-output-from-proj PRODUCT_NAME
-
       - name: Run xcodebuild install
-        env:
-          MARKETING_VERSION: ${{ steps.parse-version.outputs.MARKETING_VERSION }}
         run: |
           xcodebuild \
             -scheme "$SCHEME" \
@@ -93,53 +62,25 @@ jobs:
             CURRENT_PROJECT_VERSION="$MARKETING_VERSION.$GITHUB_RUN_ID" \
             install | xcpretty
 
-      - name: Package .dmg
-        id: package-dmg
-        env:
-          INSTALL_DIR: ${{ steps.build-settings.outputs.INSTALL_DIR }}
-          FULL_PRODUCT_NAME: ${{ steps.build-settings.outputs.FULL_PRODUCT_NAME }}
+      - name: Package .dmg and .zip
         run: |
-          npx --yes create-dmg@8.1.0 \
-            --no-code-sign \
-            "$INSTALL_DIR/$FULL_PRODUCT_NAME"
+          NAME="GPG Tap Notifier"
+          APP="$DSTROOT_PATH/Applications/$NAME.app"
+          ASSET="dist/gpg-tap-notifier-$MARKETING_VERSION-macos-universal"
+          lipo "$APP/Contents/MacOS/$NAME" -verify_arch arm64 x86_64
+          mkdir dmg dist
 
-          DMG_FILENAME=$(echo *.dmg)
-          echo "DMG_FILENAME=$DMG_FILENAME" >> "$GITHUB_OUTPUT"
-          DMG_PATH="$PWD/$DMG_FILENAME"
-          echo "DMG_PATH=$DMG_PATH" >> "$GITHUB_OUTPUT"
+          ditto "$APP" "dmg/$NAME.app"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "$NAME" -srcfolder dmg -format UDZO "$ASSET.dmg"
 
-      - name: Package ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}.zip
-        id: package-zip
-        env:
-          INSTALL_DIR: ${{ steps.build-settings.outputs.INSTALL_DIR }}
-          FULL_PRODUCT_NAME: ${{ steps.build-settings.outputs.FULL_PRODUCT_NAME }}
-          PRODUCT_MODULE_NAME: ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}
-        run: |
-          ZIP_FILENAME="$PRODUCT_MODULE_NAME.zip"
-          echo "ZIP_FILENAME=$ZIP_FILENAME" >> "$GITHUB_OUTPUT"
+          ditto -c -k --keepParent "$APP" "$ASSET.zip"
 
-          # Using /private/tmp over /tmp due to https://github.com/actions/upload-artifact/issues/92
-          ZIP_PATH="/private/tmp/$ZIP_FILENAME"
-          echo "ZIP_PATH=$ZIP_PATH" >> "$GITHUB_OUTPUT"
+          shasum --algorithm 512 dist/*
 
-          cd "$INSTALL_DIR"
-          zip -r "$ZIP_PATH" "$FULL_PRODUCT_NAME"
-
-      - name: Document release artifact SHAs
-        env:
-          DMG_PATH: ${{ steps.package-dmg.outputs.DMG_PATH }}
-          ZIP_PATH: ${{ steps.package-zip.outputs.ZIP_PATH }}
-        run: |
-          shasum --algorithm 512 "$DMG_PATH" "$ZIP_PATH"
-
-      - name: Upload ${{ steps.package-dmg.outputs.DMG_FILENAME }}
+      - name: Upload release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.package-dmg.outputs.DMG_FILENAME }}
-          path: "${{ steps.package-dmg.outputs.DMG_PATH }}"
-
-      - name: Upload ${{ steps.package-zip.outputs.ZIP_FILENAME }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
-          path: "${{ steps.package-zip.outputs.ZIP_PATH }}"
+          name: release-artifacts
+          path: Sources/dist
+          if-no-files-found: error
