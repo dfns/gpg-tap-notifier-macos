@@ -19,22 +19,3 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: "v0.0.0"
-
-  test:
-    name: Test
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # It would be preferable to automatically run all tests in the Xcode
-      # project, but I'm not aware of a command that does that. The "xcodebuild
-      # test" command requires setting up a test plan.
-      #
-      # At the moment GpgTapNotifierConfigLib is the only scheme containing
-      # tests, so we'll hard-code this for now.
-      - name: Test GpgTapNotifierConfigLib
-        working-directory: Sources/GpgTapNotifierConfigLib
-        run: swift test

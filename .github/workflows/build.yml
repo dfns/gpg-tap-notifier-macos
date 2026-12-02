@@ -10,21 +10,6 @@ on:
           https://developer.apple.com/documentation/bundleresources/information_property_list/cfbundleshortversionstring
         required: true
         type: string
-      xcode_version:
-        default: "26.1"
-        type: string
-      scheme:
-        description: |
-          The SCHEME value here is the name of the default Xcode project target.
-          It can also be retrieved through the following automatically, but let's
-          just set it to save a job step and be explicit.
-
-            $ xcodebuild -list -json | jq --raw-output '.project.schemes[0]'
-        default: "GPG Tap Notifier"
-        type: string
-      dstroot_path:
-        default: "/tmp/GPG Tap Notifier.dst"
-        type: string
     outputs:
       dmg_artifact_name:
         value: ${{ jobs.build.outputs.dmg_artifact_name }}
@@ -49,9 +34,9 @@ jobs:
         working-directory: Sources
     env:
       VERSION: ${{ inputs.version }}
-      XCODE_VERSION: ${{ inputs.xcode_version }}
-      SCHEME: ${{ inputs.scheme }}
-      DSTROOT_PATH: ${{ inputs.dstroot_path }}
+      XCODE_VERSION: "26.6"
+      SCHEME: GPG Tap Notifier
+      DSTROOT_PATH: /tmp/GPG Tap Notifier.dst
     outputs:
       dmg_artifact_name: ${{ steps.package-dmg.outputs.DMG_FILENAME }}
       zip_artifact_name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
@@ -74,6 +59,10 @@ jobs:
         run: |
           sudo xcode-select -switch "/Applications/Xcode_$XCODE_VERSION.app"
           /usr/bin/xcodebuild -version
+
+      - name: Test GpgTapNotifierConfigLib
+        working-directory: Sources/GpgTapNotifierConfigLib
+        run: swift test
 
       # From https://betterprogramming.pub/indie-mac-app-devops-with-github-actions-b16764a3ebe7
       - name: Read Xcode build settings
