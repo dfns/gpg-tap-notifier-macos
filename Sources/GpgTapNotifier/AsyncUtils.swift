@@ -23,7 +23,7 @@ func run(_ url: URL, arguments: [String]) async throws {
     process.executableURL = url
     process.arguments = arguments
 
-    return try await withTaskCancellationHandler(handler: { process.interrupt() }) {
+    return try await withTaskCancellationHandler {
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(), Error>) in
             process.terminationHandler = { task in
                 if task.terminationStatus == 0 {
@@ -39,5 +39,7 @@ func run(_ url: URL, arguments: [String]) async throws {
                 continuation.resume(throwing: RunProcessError.execError(error))
             }
         }
+    } onCancel: {
+        process.interrupt()
     }
 }
