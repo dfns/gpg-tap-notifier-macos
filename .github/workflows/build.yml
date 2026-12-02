@@ -81,7 +81,7 @@ jobs:
           # DSTROOT seems to differ between "xcodebuild -showBuildSettings" and
           # "xcodebuild install". Set it to a hard-coded path so this is
           # predictable.
-          XCODE_BUILD_SETTINGS=$(xcodebuild -scheme "$SCHEME" DSTROOT="$DSTROOT_PATH" -showBuildSettings -json)
+          XCODE_BUILD_SETTINGS=$(xcodebuild -scheme "$SCHEME" -onlyUsePackageVersionsFromResolvedFile DSTROOT="$DSTROOT_PATH" -showBuildSettings -json)
 
           function set-output-from-proj {
             value=$(echo $XCODE_BUILD_SETTINGS | jq --raw-output ".[0].buildSettings.$1")
@@ -100,6 +100,7 @@ jobs:
         run: |
           xcodebuild \
             -scheme "$SCHEME" \
+            -onlyUsePackageVersionsFromResolvedFile \
             DSTROOT="$DSTROOT_PATH" \
             MARKETING_VERSION="$MARKETING_VERSION" \
             CURRENT_PROJECT_VERSION="$MARKETING_VERSION.$GITHUB_RUN_ID" \
