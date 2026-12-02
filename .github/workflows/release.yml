@@ -15,7 +15,8 @@ jobs:
       version: "${{ github.ref_name }}"
 
   github_release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     name: Upload to GitHub Release
     needs: [build]
     permissions:

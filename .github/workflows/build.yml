@@ -40,6 +40,7 @@ jobs:
   build:
     name: Build macOS
     runs-on: macos-26
+    timeout-minutes: 30
     defaults:
       run:
         # An explicit shell adds pipefail, so a failing xcodebuild is not
