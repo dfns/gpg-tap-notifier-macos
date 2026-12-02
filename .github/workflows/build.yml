@@ -15,8 +15,6 @@ on:
         value: ${{ jobs.build.outputs.dmg_artifact_name }}
       zip_artifact_name:
         value: ${{ jobs.build.outputs.zip_artifact_name }}
-      pkg_artifact_name:
-        value: ${{ jobs.build.outputs.pkg_artifact_name }}
 
 permissions: {}
 
@@ -40,7 +38,6 @@ jobs:
     outputs:
       dmg_artifact_name: ${{ steps.package-dmg.outputs.DMG_FILENAME }}
       zip_artifact_name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
-      pkg_artifact_name: ${{ steps.package-pkg.outputs.PKG_FILENAME }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,31 +125,12 @@ jobs:
           cd "$INSTALL_DIR"
           zip -r "$ZIP_PATH" "$FULL_PRODUCT_NAME"
 
-      - name: Package ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}.pkg
-        id: package-pkg
-        env:
-          INSTALL_DIR: ${{ steps.build-settings.outputs.INSTALL_DIR }}
-          PRODUCT_MODULE_NAME: ${{ steps.build-settings.outputs.PRODUCT_MODULE_NAME }}
-        run: |
-          PKG_FILENAME="$PRODUCT_MODULE_NAME.pkg"
-          echo "PKG_FILENAME=$PKG_FILENAME" >> $GITHUB_OUTPUT
-
-          # Using /private/tmp over /tmp due to https://github.com/actions/upload-artifact/issues/92
-          PKG_PATH="/private/tmp/$PKG_FILENAME"
-          echo "PKG_PATH=$PKG_PATH" >> $GITHUB_OUTPUT
-
-          pkgbuild \
-            --root "$INSTALL_DIR" \
-            --install-location /Applications \
-            "$PKG_PATH"
-
       - name: Document release artifact SHAs
         env:
           DMG_PATH: ${{ steps.package-dmg.outputs.DMG_PATH }}
           ZIP_PATH: ${{ steps.package-zip.outputs.ZIP_PATH }}
-          PKG_PATH: ${{ steps.package-pkg.outputs.PKG_PATH }}
         run: |
-          shasum --algorithm 512 "$DMG_PATH" "$ZIP_PATH" "$PKG_PATH"
+          shasum --algorithm 512 "$DMG_PATH" "$ZIP_PATH"
 
       - name: Upload ${{ steps.package-dmg.outputs.DMG_FILENAME }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -165,9 +143,3 @@ jobs:
         with:
           name: ${{ steps.package-zip.outputs.ZIP_FILENAME }}
           path: "${{ steps.package-zip.outputs.ZIP_PATH }}"
-
-      - name: Upload ${{ steps.package-pkg.outputs.PKG_FILENAME }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.package-pkg.outputs.PKG_FILENAME }}
-          path: "${{ steps.package-pkg.outputs.PKG_PATH }}"
